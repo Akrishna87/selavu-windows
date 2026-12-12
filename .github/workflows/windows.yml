@@ -1,0 +1,57 @@
+name: Selavu for Windows
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: selavu-windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Unit tests and the installer
+        shell: bash
+        env:
+          BUILD_NUMBER: ${{ github.run_number }}
+        run: ./gradlew --no-daemon test packageReleaseMsi
+      - name: Name the installer
+        shell: bash
+        run: cp build/compose/binaries/main-release/msi/*.msi Selavu-Setup.msi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Selavu-Setup
+          path: Selavu-Setup.msi
+
+  publish:
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Selavu-Setup
+          path: out
+      - name: Publish as the "selavu-windows-latest" release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release delete selavu-windows-latest --cleanup-tag --yes || true
+          gh release create selavu-windows-latest out/Selavu-Setup.msi \
+            --target "$GITHUB_SHA" --prerelease \
+            --title "Selavu for Windows (build ${{ github.run_number }})" \
+            --notes "Download **Selavu-Setup.msi** and run it. Each new build installs as an update over the last one."
