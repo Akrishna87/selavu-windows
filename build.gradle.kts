@@ -41,6 +41,8 @@ tasks.test { useJUnit() }
 compose.desktop {
     application {
         mainClass = "io.github.akrishna87.selavu.MainKt"
+        // Shrinking isn't worth the risk of ProGuard breaking Compose or org.json at runtime.
+        buildTypes.release.proguard { isEnabled.set(false) }
         nativeDistributions {
             targetFormats(TargetFormat.Msi)
             packageName = "Selavu"
