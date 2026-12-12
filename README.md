@@ -51,3 +51,19 @@ Unsigned installers make Windows SmartScreen show a warning. To sign the MSI in 
 secrets (Settings → Secrets and variables → Actions): `WINDOWS_CERT_PFX_BASE64` (your code-signing
 certificate as a `.pfx`, base64-encoded: `base64 -w0 cert.pfx`) and `WINDOWS_CERT_PASSWORD`. The workflow
 then signs and verifies `Selavu-Setup.msi` with a SHA-256 timestamp; without them it skips the step.
+
+### Self-signed builds
+
+Without a purchased certificate, CI signs each installer with a self-signed certificate and publishes its
+public half as `Selavu-Signing.cer` next to the MSI. Signing makes tampering detectable, but Windows only
+trusts the publisher on PCs where that certificate is installed (double-click the `.cer`, *Install
+Certificate*, *Local Machine*, place it in *Trusted Root Certification Authorities* **and** *Trusted
+Publishers*). Everyone else still sees the SmartScreen warning (*More info*, then *Run anyway*). Because a
+new certificate is made for each build, only install one you trust from this repository's release. For one
+stable identity across builds, add the two secrets above.
+
+## Security checks
+
+`security.yml` runs CodeQL on the Kotlin code, submits the dependency tree to GitHub's dependency graph
+(Dependabot then alerts on vulnerable dependencies), and checks the dependencies against the OSV
+database on every push to `main`, every pull request and weekly. Dependabot also opens update PRs.

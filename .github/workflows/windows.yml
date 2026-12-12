@@ -29,27 +29,45 @@ jobs:
       - name: Name the installer
         shell: bash
         run: cp build/compose/binaries/main-release/msi/*.msi Selavu-Setup.msi
-      # Signs the installer when a code-signing certificate is set up as repository secrets
-      # (WINDOWS_CERT_PFX_BASE64: the .pfx file, base64-encoded; WINDOWS_CERT_PASSWORD).
-      # Without them the build is left unsigned, and Windows SmartScreen will warn.
+      # Signs the installer. A certificate supplied as repository secrets is used when present
+      # (WINDOWS_CERT_PFX_BASE64: the .pfx, base64-encoded; WINDOWS_CERT_PASSWORD) so every build has
+      # the same publisher identity. Otherwise a self-signed certificate is made for this build and
+      # its public half is published as Selavu-Signing.cer. Self-signed means Windows shows
+      # "Selavu" as the publisher only on PCs that trust that certificate; others still get the
+      # SmartScreen warning.
       - name: Sign the installer
         shell: pwsh
         env:
           CERT_PFX: ${{ secrets.WINDOWS_CERT_PFX_BASE64 }}
           CERT_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
         run: |
-          if (-not $env:CERT_PFX) { Write-Host "No signing certificate configured; leaving the installer unsigned."; exit 0 }
-          $pfx = Join-Path $env:RUNNER_TEMP "cert.pfx"
-          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:CERT_PFX))
           $signtool = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe" | Sort-Object FullName | Select-Object -Last 1
-          & $signtool.FullName sign /f $pfx /p $env:CERT_PASSWORD /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 /d "Selavu" Selavu-Setup.msi
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          & $signtool.FullName verify /pa Selavu-Setup.msi
-          Remove-Item $pfx
+          if ($env:CERT_PFX) {
+            $pfx = Join-Path $env:RUNNER_TEMP "cert.pfx"
+            [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:CERT_PFX))
+            & $signtool.FullName sign /f $pfx /p $env:CERT_PASSWORD /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 /d "Selavu" Selavu-Setup.msi
+            $code = $LASTEXITCODE
+            Remove-Item $pfx
+            if ($code -ne 0) { exit $code }
+          } else {
+            $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject "CN=Selavu, O=Selavu" `
+              -KeyAlgorithm RSA -KeyLength 3072 -HashAlgorithm SHA256 -NotAfter (Get-Date).AddYears(3) `
+              -CertStoreLocation Cert:\CurrentUser\My
+            Export-Certificate -Cert $cert -FilePath Selavu-Signing.cer | Out-Null
+            & $signtool.FullName sign /sha1 $cert.Thumbprint /fd SHA256 /d "Selavu" Selavu-Setup.msi
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          # Show the result (a self-signed signature reports as untrusted until its certificate is trusted).
+          & $signtool.FullName verify /pa /v Selavu-Setup.msi
+          Get-AuthenticodeSignature Selavu-Setup.msi | Format-List Status, StatusMessage, SignerCertificate
+          exit 0
       - uses: actions/upload-artifact@v4
         with:
           name: Selavu-Setup
-          path: Selavu-Setup.msi
+          path: |
+            Selavu-Setup.msi
+            Selavu-Signing.cer
+          if-no-files-found: warn
 
   publish:
     needs: build
@@ -68,7 +86,8 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           gh release delete selavu-windows-latest --cleanup-tag --yes || true
-          gh release create selavu-windows-latest out/Selavu-Setup.msi \
+          files=(out/Selavu-Setup.msi); [ -f out/Selavu-Signing.cer ] && files+=(out/Selavu-Signing.cer)
+          gh release create selavu-windows-latest "${files[@]}" \
             --target "$GITHUB_SHA" --prerelease \
             --title "Selavu for Windows (build ${{ github.run_number }})" \
-            --notes "Download **Selavu-Setup.msi** and run it. Each new build installs as an update over the last one."
+            --notes "Download **Selavu-Setup.msi** and run it. Each new build installs as an update over the last one. The installer is self-signed (see Selavu-Signing.cer and the README), so Windows may show a SmartScreen warning: choose More info, then Run anyway."

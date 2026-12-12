@@ -1,0 +1,56 @@
+name: Security
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+
+jobs:
+  # Static analysis of the Kotlin code.
+  codeql:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "17" }
+      - uses: github/codeql-action/init@v3
+        with: { languages: java-kotlin, build-mode: none }
+      - uses: github/codeql-action/analyze@v3
+
+  # Sends the resolved dependency tree to GitHub's dependency graph, which raises Dependabot
+  # alerts for any dependency with a known vulnerability, and scans it against OSV here too.
+  dependencies:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "17" }
+      - uses: gradle/actions/dependency-submission@v4
+        with:
+          dependency-resolution-task: dependencies
+          additional-arguments: --configuration runtimeClasspath
+      - name: Scan dependencies against OSV
+        run: |
+          ./gradlew --no-daemon -q dependencies --configuration runtimeClasspath > deps.txt
+          grep -oE '[A-Za-z0-9._-]+:[A-Za-z0-9._-]+:[0-9][A-Za-z0-9._-]*( -> [0-9][A-Za-z0-9._-]*)?' deps.txt \
+            | sed -E 's/:[0-9][^ ]* -> /:/' | sort -u > coords.txt
+          python3 - <<'PY'
+          import json, sys, urllib.request
+          coords = [l.strip().split(":") for l in open("coords.txt") if l.count(":") == 2]
+          q = {"queries": [{"package": {"ecosystem": "Maven", "name": f"{g}:{a}"}, "version": v} for g, a, v in coords]}
+          req = urllib.request.Request("https://api.osv.dev/v1/querybatch", json.dumps(q).encode(), {"Content-Type": "application/json"})
+          res = json.load(urllib.request.urlopen(req, timeout=60))["results"]
+          bad = [(c, [v["id"] for v in r.get("vulns", [])]) for c, r in zip(coords, res) if r.get("vulns")]
+          print(f"Checked {len(coords)} dependencies.")
+          for (g, a, v), ids in bad:
+              print(f"::error::{g}:{a}:{v} has known vulnerabilities: {', '.join(ids)}")
+          sys.exit(1 if bad else 0)
+          PY
