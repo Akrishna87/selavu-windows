@@ -20,7 +20,9 @@ jobs:
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: "17" }
       - uses: github/codeql-action/init@v3
-        with: { languages: java-kotlin, build-mode: none }
+        with: { languages: java-kotlin, build-mode: manual }
+      - name: Build for CodeQL
+        run: ./gradlew --no-daemon compileKotlin
       - uses: github/codeql-action/analyze@v3
 
   # Sends the resolved dependency tree to GitHub's dependency graph, which raises Dependabot
@@ -33,10 +35,6 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: "17" }
-      - uses: gradle/actions/dependency-submission@v4
-        with:
-          dependency-resolution-task: dependencies
-          additional-arguments: --configuration runtimeClasspath
       - name: Scan dependencies against OSV
         run: |
           ./gradlew --no-daemon -q dependencies --configuration runtimeClasspath > deps.txt
@@ -54,3 +52,9 @@ jobs:
               print(f"::error::{g}:{a}:{v} has known vulnerabilities: {', '.join(ids)}")
           sys.exit(1 if bad else 0)
           PY
+      # Needs Settings → Advanced Security → Dependency graph switched on; until then it can't upload.
+      - uses: gradle/actions/dependency-submission@v4
+        continue-on-error: true
+        with:
+          dependency-resolution-task: dependencies
+          additional-arguments: --configuration runtimeClasspath
