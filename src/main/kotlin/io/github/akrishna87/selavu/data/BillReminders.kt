@@ -5,9 +5,7 @@ import io.github.akrishna87.selavu.core.Money
 import io.github.akrishna87.selavu.core.billsDueWithin
 import io.github.akrishna87.selavu.core.shortDate
 import java.awt.SystemTray
-import java.awt.Toolkit
 import java.awt.TrayIcon
-import java.awt.image.BufferedImage
 import java.time.LocalDate
 
 /**
@@ -39,13 +37,7 @@ object BillReminders {
     private fun notify(title: String, text: String): Boolean {
         if (!SystemTray.isSupported()) return false
         val icon = tray ?: runCatching {
-            val image = BufferedImage(16, 16, BufferedImage.TYPE_INT_ARGB).also { img ->
-                val g = img.createGraphics()
-                g.color = java.awt.Color(0x0A, 0x84, 0xFF)
-                g.fillOval(0, 0, 15, 15)
-                g.dispose()
-            }
-            TrayIcon(image, "Selavu").also { it.isImageAutoSize = true; SystemTray.getSystemTray().add(it) }
+            TrayIcon(io.github.akrishna87.selavu.AppIcon.image, "Selavu").also { it.isImageAutoSize = true; SystemTray.getSystemTray().add(it) }
         }.getOrNull()?.also { tray = it } ?: return false
         icon.displayMessage(title, text, TrayIcon.MessageType.INFO)
         return true

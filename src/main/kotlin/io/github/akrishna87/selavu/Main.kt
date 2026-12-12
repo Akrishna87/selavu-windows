@@ -1,6 +1,8 @@
 package io.github.akrishna87.selavu
 
 import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.painter.BitmapPainter
+import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isCtrlPressed
@@ -21,6 +23,7 @@ fun main() = application {
     Window(
         onCloseRequest = ::exitApplication,
         title = "Selavu",
+        icon = remember { BitmapPainter(AppIcon.image.toComposeImageBitmap()) },
         state = rememberWindowState(size = DpSize(1000.dp, 760.dp)),
         onPreviewKeyEvent = { e ->
             // Esc goes back; Ctrl+E / Ctrl+I start an expense / an income.

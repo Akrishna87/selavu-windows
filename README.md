@@ -44,3 +44,10 @@ Needs JDK 17+.
 
 The [workflow](.github/workflows/windows.yml) runs the tests, builds the MSI on a Windows runner and
 publishes it as the `selavu-windows-latest` release.
+
+## Code signing
+
+Unsigned installers make Windows SmartScreen show a warning. To sign the MSI in CI, add two repository
+secrets (Settings → Secrets and variables → Actions): `WINDOWS_CERT_PFX_BASE64` (your code-signing
+certificate as a `.pfx`, base64-encoded: `base64 -w0 cert.pfx`) and `WINDOWS_CERT_PASSWORD`. The workflow
+then signs and verifies `Selavu-Setup.msi` with a SHA-256 timestamp; without them it skips the step.
