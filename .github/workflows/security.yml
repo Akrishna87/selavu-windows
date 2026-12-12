@@ -54,6 +54,7 @@ jobs:
           PY
       # Needs Settings → Advanced Security → Dependency graph switched on; until then it can't upload.
       - uses: gradle/actions/dependency-submission@v4
+        if: always()
         continue-on-error: true
         with:
           dependency-resolution-task: dependencies
