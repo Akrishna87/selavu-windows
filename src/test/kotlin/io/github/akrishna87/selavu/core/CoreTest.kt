@@ -476,3 +476,35 @@ class BackupTest {
         assertEquals("AA", Xlsx.column(26))
     }
 }
+
+class SecurityTest {
+    @org.junit.Test fun csvFormulaTextIsGuardedAndRoundTrips() {
+        for (note in listOf("=1+1", "+cmd", "-5", "@SUM(A1)", "'=x", "plain", "'plain")) {
+            val csv = Csv.write(listOf(listOf(note)))
+            val cell = csv.trimEnd('\r', '\n').trim('"')
+            if (note[0] in "=+-@") org.junit.Assert.assertTrue("$note guarded", cell.startsWith("'"))
+            org.junit.Assert.assertEquals(note, Csv.parse(csv)[0][0])
+        }
+    }
+
+    @org.junit.Test fun xlsxRefusesZipBombs() {
+        val out = java.io.ByteArrayOutputStream()
+        java.util.zip.ZipOutputStream(out).use { z ->
+            z.putNextEntry(java.util.zip.ZipEntry("xl/workbook.xml"))
+            val chunk = ByteArray(1 shl 20)
+            repeat(60) { z.write(chunk) } // 60 MB of zeros compresses to ~60 KB
+            z.closeEntry()
+        }
+        org.junit.Assert.assertTrue(out.size() < 1_000_000)
+        org.junit.Assert.assertThrows(Exception::class.java) { Xlsx.read(out.toByteArray()) }
+    }
+
+    @org.junit.Test fun xlsxRefusesDoctypeAndEntities() {
+        val xml = """<?xml version="1.0"?><!DOCTYPE x [<!ENTITY e SYSTEM "file:///etc/passwd">]><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">&e;</workbook>"""
+        val out = java.io.ByteArrayOutputStream()
+        java.util.zip.ZipOutputStream(out).use { z ->
+            z.putNextEntry(java.util.zip.ZipEntry("xl/workbook.xml")); z.write(xml.toByteArray()); z.closeEntry()
+        }
+        org.junit.Assert.assertThrows(Exception::class.java) { Xlsx.read(out.toByteArray()) }
+    }
+}

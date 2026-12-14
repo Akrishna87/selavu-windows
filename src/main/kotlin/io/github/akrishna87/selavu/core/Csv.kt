@@ -46,7 +46,7 @@ object Csv {
                 when (v) {
                     null -> ""
                     is BigDecimal -> v.toPlainString()
-                    else -> quote(v.toString())
+                    else -> quote(guard(v.toString()))
                 }
             })
             append("\r\n")
@@ -149,6 +149,18 @@ object Csv {
         listOf(t.date.toString(), t.type.name, categoryName.lowercase(), t.amount.toString(), accountName.lowercase(), t.note.trim())
             .joinToString("\u0000")
 
+    /**
+     * Excel and Sheets run a CSV cell that starts with = + - @ (or a tab or return) as a formula, so text
+     * like that is written with a leading ' (which they hide). [unguard] takes it off again on import.
+     */
+    private fun isFormulaStart(c: Char) = c == '=' || c == '+' || c == '-' || c == '@' || c == '\t' || c == '\r'
+
+    fun guard(s: String): String =
+        if (s.isNotEmpty() && (isFormulaStart(s[0]) || (s[0] == '\'' && s.length > 1 && isFormulaStart(s[1])))) "'$s" else s
+
+    fun unguard(s: String): String =
+        if (s.length > 1 && s[0] == '\'' && (isFormulaStart(s[1]) || (s[1] == '\'' && s.length > 2 && isFormulaStart(s[2])))) s.substring(1) else s
+
     private fun quote(s: String): String =
         if (s.any { it == ',' || it == '"' || it == '\n' || it == '\r' } || s.startsWith(" ") || s.endsWith(" "))
             "\"" + s.replace("\"", "\"\"") + "\""
@@ -177,6 +189,6 @@ object Csv {
             i++
         }
         if (field.isNotEmpty() || row.isNotEmpty()) { row.add(field.toString()); rows.add(row) }
-        return rows
+        return rows.map { r -> r.map(::unguard) }
     }
 }

@@ -147,11 +147,19 @@ object Xlsx {
             while (true) {
                 val e = zip.nextEntry ?: break
                 if (e.isDirectory) continue
-                val data = zip.readBytes()
-                total += data.size
-                // A spreadsheet of a household's money is tiny; refuse anything that unpacks huge.
-                require(total < 50_000_000) { "The file is too large" }
-                files[e.name.removePrefix("/")] = data
+                // A spreadsheet of a household's money is tiny. Read in chunks and stop as soon as the
+                // limit is passed, so a "zip bomb" is refused before it fills the memory.
+                val out = ByteArrayOutputStream()
+                val buf = ByteArray(16 * 1024)
+                while (true) {
+                    val n = zip.read(buf)
+                    if (n < 0) break
+                    total += n
+                    require(total < MAX_UNPACKED) { "The file is too large" }
+                    out.write(buf, 0, n)
+                }
+                require(files.size < MAX_ENTRIES) { "The file has too many parts" }
+                files[e.name.removePrefix("/")] = out.toByteArray()
             }
         }
         return files
@@ -161,8 +169,16 @@ object Xlsx {
         val f = DocumentBuilderFactory.newInstance()
         f.isNamespaceAware = true
         f.isExpandEntityReferences = false
-        // No DTDs or outside entities: a workbook never needs them.
-        runCatching { f.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true) }
+        f.isXIncludeAware = false
+        // No DTDs or outside entities: a workbook never needs them. If the parser can't be locked
+        // down, refuse the file rather than read it.
+        f.setFeature(javax.xml.XMLConstants.FEATURE_SECURE_PROCESSING, true)
+        f.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true)
+        f.setFeature("http://xml.org/sax/features/external-general-entities", false)
+        f.setFeature("http://xml.org/sax/features/external-parameter-entities", false)
+        f.setFeature("http://apache.org/xml/features/nonvalidating/load-external-dtd", false)
+        f.setAttribute(javax.xml.XMLConstants.ACCESS_EXTERNAL_DTD, "")
+        f.setAttribute(javax.xml.XMLConstants.ACCESS_EXTERNAL_SCHEMA, "")
         return f.newDocumentBuilder().parse(ByteArrayInputStream(xml)).documentElement
     }
 
@@ -198,6 +214,9 @@ object Xlsx {
             }
         }
     }
+
+    private const val MAX_UNPACKED = 50_000_000L
+    private const val MAX_ENTRIES = 200
 
     private const val XML_HEAD = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>"""
     private const val MAIN = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"

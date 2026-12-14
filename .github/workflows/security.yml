@@ -9,6 +9,15 @@ on:
   workflow_dispatch:
 
 jobs:
+  # The Gradle wrapper jar is checked into the repository: make sure it's the real one.
+  wrapper:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: gradle/actions/wrapper-validation@v4
+
   # Static analysis of the Kotlin code.
   codeql:
     runs-on: ubuntu-latest

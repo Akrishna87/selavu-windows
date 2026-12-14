@@ -56,6 +56,7 @@ class Store(dir: File = defaultDir()) {
 
         /** %APPDATA%\\Selavu on Windows; ~/.selavu elsewhere (for development). */
         fun defaultDir(): File {
+            System.getenv("SELAVU_DATA_DIR")?.let { return File(it) }
             val appData = System.getenv("APPDATA")
             return if (appData != null) File(appData, "Selavu") else File(System.getProperty("user.home"), ".selavu")
         }

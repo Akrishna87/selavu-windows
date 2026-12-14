@@ -210,6 +210,8 @@ class AppViewModel(private val store: Store = Store()) {
             val tables = try {
                 withContext(Dispatchers.IO) {
                     files.flatMap { file ->
+                        // A ledger export is a few hundred KB; don't read a huge file into memory.
+                        require(file.length() <= MAX_IMPORT_BYTES) { "too large" }
                         val bytes = file.readBytes()
                         // A workbook is a zip file: it starts with "PK".
                         if (bytes.size > 2 && bytes[0] == 'P'.code.toByte() && bytes[1] == 'K'.code.toByte()) {
@@ -220,7 +222,7 @@ class AppViewModel(private val store: Store = Store()) {
                     }
                 }
             } catch (e: Exception) {
-                message = "Couldn't read that file. Choose a CSV or Excel (.xlsx) file."
+                message = "Couldn't read that file. Choose a CSV or Excel (.xlsx) file (up to 25 MB)."
                 return@launch
             }
             val current = _ledger.value ?: return@launch
@@ -229,6 +231,8 @@ class AppViewModel(private val store: Store = Store()) {
             message = result.summary()
         }
     }
+
+    private companion object { const val MAX_IMPORT_BYTES = 25L * 1024 * 1024 }
 
     private fun count(n: Int, one: String, many: String) = "$n ${if (n == 1) one else many}"
 }
